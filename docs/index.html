@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d3557">
+<title>Parkeerwacht Brugge</title>
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --ink: #14213d; --muted: #5c6475; --bg: #f6f7f9; --card: #fff; --line: #e3e6eb;
+    --parkeer: #e85d04; --afgesloten: #c1121f; --overig: #6c8ead; --auto: #1d4ed8; --ok: #2a9d8f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  #app { display: flex; flex-direction: column; height: 100%; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; padding-top: max(10px, env(safe-area-inset-top)); background: var(--ink); color: #fff; }
+  header h1 { font-size: 17px; margin: 0; flex: 1; letter-spacing: .2px; }
+  header small { opacity: .75; font-size: 12px; }
+  header button { background: none; border: 0; color: #fff; font-size: 20px; padding: 4px 6px; cursor: pointer; }
+  #map { flex: 1; min-height: 200px; }
+  .bar { display: flex; gap: 6px; padding: 8px 10px; background: var(--card); border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 12px; font-size: 13px; white-space: nowrap; cursor: pointer; color: var(--ink); }
+  .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .chip .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+  #sheet { background: var(--card); border-top: 1px solid var(--line); max-height: 42%; overflow-y: auto; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .actions { display: flex; gap: 8px; margin-bottom: 10px; }
+  .btn { flex: 1; border: 0; border-radius: 10px; padding: 12px 10px; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .btn.primary { background: var(--auto); color: #fff; }
+  .btn.secondary { background: #eef1f6; color: var(--ink); }
+  .loc { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .loc-head { display: flex; align-items: center; gap: 8px; }
+  .loc-head b { flex: 1; }
+  .loc-head button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; }
+  .status { font-size: 14px; margin-top: 4px; }
+  .status.ok { color: var(--ok); }
+  .status.warn { color: var(--afgesloten); font-weight: 600; }
+  .hit { border-left: 4px solid var(--parkeer); padding: 6px 8px; margin-top: 6px; background: #fff8f2; border-radius: 0 8px 8px 0; cursor: pointer; font-size: 13px; }
+  .hit.afgesloten { border-color: var(--afgesloten); background: #fff3f3; }
+  .hit .when { font-weight: 600; }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--afgesloten); color: #fff; margin-left: 4px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .pick-banner { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); z-index: 1000; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 14px; display: none; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+  .pick-banner button { margin-left: 8px; background: #fff; color: var(--ink); border: 0; border-radius: 6px; padding: 4px 8px; }
+  dialog { border: 0; border-radius: 14px; padding: 18px; width: min(460px, 92vw); }
+  dialog::backdrop { background: rgba(0,0,0,.4); }
+  dialog h2 { margin: 0 0 10px; font-size: 18px; }
+  dialog label { display: block; font-size: 13px; font-weight: 600; margin-top: 10px; }
+  dialog input { width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; margin-top: 4px; }
+  dialog p { font-size: 13px; color: var(--muted); margin: 6px 0; }
+  .row { display: flex; gap: 8px; margin-top: 14px; }
+  #msg { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 2000; display: none; font-size: 14px; max-width: 90vw; }
+  .leaflet-popup-content { font-size: 13px; line-height: 1.4; }
+  .pop-cat { font-weight: 700; }
+  @media (min-width: 900px) {
+    #app { display: grid; grid-template-columns: 1fr 380px; grid-template-rows: auto auto 1fr; }
+    header, .bar { grid-column: 1 / 3; }
+    #map { grid-column: 1; grid-row: 3; }
+    #sheet { grid-column: 2; grid-row: 3; max-height: none; border-top: 0; border-left: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Parkeerwacht Brugge<br><small id="age">data laden...</small></h1>
+    <button id="btnSettings" title="Instellingen" aria-label="Instellingen">⚙</button>
+  </header>
+  <div class="bar" id="filters">
+    <button class="chip on" data-when="nu">Nu</button>
+    <button class="chip" data-when="morgen">Morgen</button>
+    <button class="chip" data-when="7">7 dagen</button>
+    <button class="chip" data-when="alles">Alles</button>
+    <span style="width:8px"></span>
+    <button class="chip on" data-cat="parkeerverbod"><span class="dot" style="background:var(--parkeer)"></span>Parkeerverbod</button>
+    <button class="chip on" data-cat="afgesloten"><span class="dot" style="background:var(--afgesloten)"></span>Afgesloten</button>
+    <button class="chip" data-cat="overig"><span class="dot" style="background:var(--overig)"></span>Overige hinder</button>
+  </div>
+  <div id="map"></div>
+  <div id="sheet">
+    <div class="actions">
+      <button class="btn primary" id="btnCar">🚗 Mijn auto staat hier</button>
+      <button class="btn secondary" id="btnPick">📍 Kies op kaart</button>
+    </div>
+    <div id="locs"></div>
+    <button class="btn secondary" id="btnAddPlace" style="width:100%">+ Vaste plek volgen (thuis, werk...)</button>
+    <p class="note" id="syncNote"></p>
+    <p class="note">Bron: GIPOD (Digitaal Vlaanderen), open data. Alleen vergunde en geregistreerde hinder staat erin. Het bord op straat blijft altijd geldig: deze app is een hulpmiddel, geen garantie.</p>
+  </div>
+</div>
+<div class="pick-banner" id="pickBanner"><span id="pickText">Tik op de kaart</span><button id="pickCancel">Annuleer</button></div>
+<div id="msg"></div>
+
+<dialog id="dlgSettings">
+  <h2>Instellingen</h2>
+  <p>Om pushmeldingen te krijgen als je niet in de app kijkt, bewaart de app je gevolgde plekken als GitHub-variabele. De uurlijkse controle leest ze daar. Zie de handleiding (README).</p>
+  <label>GitHub-repository (eigenaar/naam)<input id="setRepo" placeholder="bv. jouwnaam/parkeerwacht"></label>
+  <label>GitHub-token (fine-grained, enkel deze repo)<input id="setToken" type="password" autocomplete="off" placeholder="github_pat_..."></label>
+  <label>Straal rond je auto (meter)<input id="setRadius" type="number" min="10" max="500" value="50"></label>
+  <p>Het token blijft alleen op dit toestel (lokale opslag van de browser).</p>
+  <div class="row">
+    <button class="btn secondary" id="setCancel">Sluiten</button>
+    <button class="btn primary" id="setSave">Opslaan</button>
+  </div>
+  <div class="row">
+    <button class="btn secondary" id="setCheck">Nu laten controleren</button>
+  </div>
+</dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  const COLORS = { parkeerverbod: '#e85d04', afgesloten: '#c1121f', overig: '#6c8ead' };
+  const LABELS = { parkeerverbod: 'Parkeerverbod', afgesloten: 'Afgesloten', overig: 'Hinder' };
+  const DAYS = ['zo', 'ma', 'di', 'wo', 'do', 'vr', 'za'];
+  const store = {
+    get: (k, d) => { try { const v = localStorage.getItem('pw.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+    set: (k, v) => localStorage.setItem('pw.' + k, JSON.stringify(v)),
+  };
+
+  let data = null;
+  let when = 'nu';
+  const cats = new Set(['parkeerverbod', 'afgesloten']);
+  let locs = store.get('locs', []);          // [{name, lat, lon, radius, car:true?}]
+  let pickMode = null;                       // 'car' | 'place'
+  const layerById = new Map();
+
+  const map = L.map('map', { preferCanvas: true, zoomControl: true }).setView([51.2093, 3.2247], 14);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap-bijdragers | hinder: GIPOD',
+  }).addTo(map);
+  const hinderLayer = L.layerGroup().addTo(map);
+  const locLayer = L.layerGroup().addTo(map);
+
+  const $ = (id) => document.getElementById(id);
+  const toast = (t, ms = 3000) => { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => m.style.display = 'none', ms); };
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const fmt = (iso) => { const d = new Date(iso); return `${DAYS[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+  // ---------- tijdsfilter
+  function windowFor(w) {
+    const now = new Date();
+    const sod = new Date(now); sod.setHours(0, 0, 0, 0);
+    if (w === 'nu') return [now, now];
+    if (w === 'morgen') { const a = new Date(sod); a.setDate(a.getDate() + 1); const b = new Date(a); b.setDate(b.getDate() + 1); return [a, b]; }
+    if (w === '7') { const b = new Date(now); b.setDate(b.getDate() + 7); return [now, b]; }
+    return [now, new Date(8640000000000000)];
+  }
+  const overlaps = (p, a, b) => new Date(p.start) <= b && new Date(p.einde) >= a;
+
+  // ---------- geometrie (zelfde logica als het Python-script)
+  function* rings(g) {
+    const c = g.coordinates;
+    if (g.type === 'Point') yield [[c], false];
+    else if (g.type === 'LineString' || g.type === 'MultiPoint') yield [c, false];
+    else if (g.type === 'MultiLineString') for (const l of c) yield [l, false];
+    else if (g.type === 'Polygon') for (const r of c) yield [r, true];
+    else if (g.type === 'MultiPolygon') for (const p of c) for (const r of p) yield [r, true];
+  }
+  function distanceM(lat, lon, g) {
+    const kx = Math.cos(lat * Math.PI / 180) * 111320, ky = 110540;
+    let best = Infinity;
+    for (const [ring, isPoly] of rings(g)) {
+      const pts = ring.map((p) => [(p[0] - lon) * kx, (p[1] - lat) * ky]);
+      if (isPoly && pts.length >= 3) {
+        let inside = false;
+        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+          const [xi, yi] = pts[i], [xj, yj] = pts[j];
+          if ((yi > 0) !== (yj > 0) && 0 < (xj - xi) * (0 - yi) / ((yj - yi) || 1e-12) + xi) inside = !inside;
+        }
+        if (inside) return 0;
+      }
+      if (pts.length === 1) { best = Math.min(best, Math.hypot(...pts[0])); continue; }
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+        const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy;
+        const t = L2 === 0 ? 0 : Math.max(0, Math.min(1, -(x1 * dx + y1 * dy) / L2));
+        best = Math.min(best, Math.hypot(x1 + t * dx, y1 + t * dy));
+      }
+    }
+    return best;
+  }
+
+  // ---------- kaart tekenen
+  function popupHtml(p) {
+    return `<div class="pop-cat" style="color:${COLORS[p.cat]}">${LABELS[p.cat]}${p.ernstig ? ' <span class="badge">sterke hinder</span>' : ''}</div>
+      <div><b>${fmt(p.start)}</b> tot <b>${fmt(p.einde)}</b></div>
+      <div style="margin-top:4px">${esc(p.omschrijving) || '<i>geen omschrijving</i>'}</div>
+      <div style="margin-top:4px;color:#5c6475">${esc(p.gevolgen.join(' · '))}</div>
+      <div style="margin-top:4px;color:#5c6475">${esc(p.beheerder)} · ${esc(p.status)} · GIPOD ${esc(p.gipod)}</div>`;
+  }
+  function draw() {
+    hinderLayer.clearLayers(); layerById.clear();
+    if (!data) return;
+    const [a, b] = windowFor(when);
+    for (const f of data.features) {
+      const p = f.properties;
+      if (!cats.has(p.cat) || !overlaps(p, a, b)) continue;
+      const color = COLORS[p.cat];
+      const lyr = L.geoJSON(f, {
+        style: { color, weight: 2, fillColor: color, fillOpacity: 0.35 },
+        pointToLayer: (_, ll) => L.circleMarker(ll, { radius: 6, color, fillOpacity: 0.7 }),
+      }).bindPopup(popupHtml(p));
+      // kleine zones blijven zichtbaar bij uitzoomen via een stip op het midden
+      const c = lyr.getBounds().getCenter();
+      const dot = L.circleMarker(c, { radius: 4, color, weight: 1, fillColor: color, fillOpacity: 0.9 }).bindPopup(popupHtml(p));
+      const grp = L.layerGroup([lyr, dot]).addTo(hinderLayer);
+      layerById.set(f.id, { grp, lyr, f });
+    }
+  }
+
+  // ---------- locaties
+  function drawLocs() {
+    locLayer.clearLayers();
+    for (const l of locs) {
+      const color = l.car ? '#1d4ed8' : '#2a9d8f';
+      L.circle([l.lat, l.lon], { radius: l.radius, color, weight: 2, fillOpacity: 0.08, dashArray: '4 4' }).addTo(locLayer);
+      L.marker([l.lat, l.lon], { icon: L.divIcon({ className: '', html: `<div style="font-size:24px;transform:translate(-8px,-14px)">${l.car ? '🚗' : '🏠'}</div>` }) })
+        .bindTooltip(esc(l.name)).addTo(locLayer);
+    }
+  }
+  function hitsFor(l) {
+    if (!data) return [];
+    const now = new Date();
+    return data.features
+      .filter((f) => (f.properties.cat === 'parkeerverbod' || f.properties.cat === 'afgesloten') && new Date(f.properties.einde) >= now)
+      .filter((f) => distanceM(l.lat, l.lon, f.geometry) <= l.radius)
+      .sort((x, y) => new Date(x.properties.start) - new Date(y.properties.start));
+  }
+  function renderLocs() {
+    const box = $('locs'); box.innerHTML = '';
+    if (!locs.length) {
+      box.innerHTML = '<p class="note" style="margin-top:0">Tik op <b>Mijn auto staat hier</b> wanneer je parkeert. De app toont dan of er een parkeerverbod gepland is op die plek.</p>';
+    }
+    const now = new Date();
+    locs.forEach((l, i) => {
+      const hits = hitsFor(l);
+      const div = document.createElement('div'); div.className = 'loc';
+      const since = l.since ? ` · sinds ${fmt(l.since)}` : '';
+      let status;
+      if (!data) status = '<div class="status">data laden...</div>';
+      else if (!hits.length) status = `<div class="status ok">✓ Geen parkeerverbod of afsluiting gepland binnen ${l.radius} m</div>`;
+      else {
+        const first = hits[0].properties;
+        const active = new Date(first.start) <= now;
+        status = `<div class="status warn">⚠ ${hits.length} ${hits.length === 1 ? 'melding' : 'meldingen'} binnen ${l.radius} m${active ? ' · NU ACTIEF' : ''}</div>`;
+      }
+      div.innerHTML = `<div class="loc-head"><span>${l.car ? '🚗' : '🏠'}</span><b>${esc(l.name)}</b><span class="note" style="margin:0">${since}</span>
+        <button data-zoom="${i}">toon</button><button data-del="${i}">wis</button></div>${status}`;
+      for (const f of hits.slice(0, 10)) {
+        const p = f.properties;
+        const active = new Date(p.start) <= now;
+        const h = document.createElement('div');
+        h.className = 'hit' + (p.cat === 'afgesloten' ? ' afgesloten' : '');
+        h.innerHTML = `<span class="when">${fmt(p.start)} → ${fmt(p.einde)}</span>${active ? '<span class="badge">nu</span>' : ''}<br>${LABELS[p.cat]}: ${esc(p.omschrijving.slice(0, 110))}`;
+        h.onclick = () => focusFeature(f.id, true);
+        div.appendChild(h);
+      }
+      box.appendChild(div);
+    });
+    box.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { locs.splice(+b.dataset.del, 1); saveLocs(); });
+    box.querySelectorAll('[data-zoom]').forEach((b) => b.onclick = () => { const l = locs[+b.dataset.zoom]; map.setView([l.lat, l.lon], 18); });
+  }
+  function saveLocs(sync = true) {
+    store.set('locs', locs); drawLocs(); renderLocs();
+    if (sync) syncLocs();
+  }
+  function setCar(lat, lon) {
+    const radius = store.get('radius', 50);
+    locs = locs.filter((l) => !l.car);
+    locs.unshift({ name: 'Auto', lat: +lat.toFixed(6), lon: +lon.toFixed(6), radius, car: true, since: new Date().toISOString() });
+    saveLocs(); map.setView([lat, lon], 18);
+    const n = hitsFor(locs[0]).length;
+    toast(n ? `⚠ ${n} geplande hinder bij je auto` : '✓ Auto opgeslagen. Niets gepland op deze plek.');
+  }
+  function addPlace(lat, lon) {
+    const name = prompt('Naam voor deze plek?', 'Thuis');
+    if (!name) return;
+    locs.push({ name: name.slice(0, 40), lat: +lat.toFixed(6), lon: +lon.toFixed(6), radius: 75 });
+    saveLocs();
+  }
+
+  // ---------- GitHub-sync (voor de pushmeldingen)
+  const gh = () => ({ repo: store.get('repo', ''), token: store.get('token', '') });
+  async function ghFetch(path, opts = {}) {
+    const { repo, token } = gh();
+    return fetch(`https://api.github.com/repos/${repo}${path}`, {
+      ...opts,
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) },
+    });
+  }
+  async function syncLocs() {
+    const { repo, token } = gh();
+    if (!repo || !token) { $('syncNote').textContent = 'Pushmeldingen nog niet ingesteld (⚙). Je plekken staan alleen op dit toestel.'; return; }
+    const value = JSON.stringify(locs.map(({ name, lat, lon, radius }) => ({ name, lat, lon, radius })));
+    try {
+      let r = await ghFetch('/actions/variables/WATCH_LOCATIONS', { method: 'PATCH', body: JSON.stringify({ name: 'WATCH_LOCATIONS', value }) });
+      if (r.status === 404) r = await ghFetch('/actions/variables', { method: 'POST', body: JSON.stringify({ name: 'WATCH_LOCATIONS', value }) });
+      if (!r.ok) throw new Error(`GitHub antwoordde ${r.status}`);
+      $('syncNote').textContent = `☁ Plekken gesynchroniseerd (${fmt(new Date().toISOString())}). Je krijgt meldingen bij nieuwe of gewijzigde hinder.`;
+      // meteen een controle starten zodat je niet tot het volgende uur wacht
+      triggerCheck(true);
+    } catch (e) {
+      $('syncNote').textContent = `⚠ Synchroniseren mislukt: ${e.message}. Controleer repo en token (⚙).`;
+    }
+  }
+  async function triggerCheck(silent) {
+    try {
+      const r = await ghFetch('/actions/workflows/update.yml/dispatches', { method: 'POST', body: JSON.stringify({ ref: 'main' }) });
+      if (!r.ok) throw new Error(r.status);
+      if (!silent) toast('Controle gestart. Binnen enkele minuten krijg je eventuele meldingen.');
+    } catch (e) { if (!silent) toast('Controle starten mislukt (' + e.message + ')'); }
+  }
+
+  // ---------- UI
+  $('filters').addEventListener('click', (e) => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    if (b.dataset.when) { when = b.dataset.when; document.querySelectorAll('[data-when]').forEach((x) => x.classList.toggle('on', x === b)); }
+    if (b.dataset.cat) { cats.has(b.dataset.cat) ? cats.delete(b.dataset.cat) : cats.add(b.dataset.cat); b.classList.toggle('on'); }
+    draw();
+  });
+  $('btnCar').onclick = () => {
+    if (!navigator.geolocation) { startPick('car'); return; }
+    toast('Locatie bepalen...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        if (pos.coords.accuracy > 60) toast(`Locatie is onnauwkeurig (±${Math.round(pos.coords.accuracy)} m). Sleep zo nodig via "Kies op kaart".`, 5000);
+        setCar(pos.coords.latitude, pos.coords.longitude);
+      },
+      () => { toast('Geen toegang tot locatie. Tik je parkeerplek aan op de kaart.'); startPick('car'); },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  };
+  $('btnPick').onclick = () => startPick('car');
+  $('btnAddPlace').onclick = () => startPick('place');
+  function startPick(mode) {
+    pickMode = mode;
+    $('pickText').textContent = mode === 'car' ? 'Tik op de plek waar je auto staat' : 'Tik op de plek die je wil volgen';
+    $('pickBanner').style.display = 'block';
+  }
+  $('pickCancel').onclick = () => { pickMode = null; $('pickBanner').style.display = 'none'; };
+  map.on('click', (e) => {
+    if (!pickMode) return;
+    const m = pickMode; pickMode = null; $('pickBanner').style.display = 'none';
+    m === 'car' ? setCar(e.latlng.lat, e.latlng.lng) : addPlace(e.latlng.lat, e.latlng.lng);
+  });
+  function focusFeature(id, openPopup) {
+    let entry = layerById.get(id);
+    if (!entry && data) { // valt buiten de huidige filter: toon alles
+      when = 'alles'; document.querySelectorAll('[data-when]').forEach((x) => x.classList.toggle('on', x.dataset.when === 'alles'));
+      const f = data.features.find((x) => x.id === id);
+      if (f) { cats.add(f.properties.cat); document.querySelector(`[data-cat="${f.properties.cat}"]`).classList.add('on'); }
+      draw(); entry = layerById.get(id);
+    }
+    if (!entry) { toast('Deze melding is niet meer actueel.'); return; }
+    map.fitBounds(entry.lyr.getBounds(), { maxZoom: 18, padding: [40, 40] });
+    if (openPopup) setTimeout(() => entry.lyr.openPopup(entry.lyr.getBounds().getCenter()), 350);
+  }
+
+  $('btnSettings').onclick = () => {
+    $('setRepo').value = store.get('repo', ''); $('setToken').value = store.get('token', ''); $('setRadius').value = store.get('radius', 50);
+    $('dlgSettings').showModal();
+  };
+  $('setCancel').onclick = () => $('dlgSettings').close();
+  $('setSave').onclick = () => {
+    store.set('repo', $('setRepo').value.trim().replace(/^https:\/\/github.com\//, '').replace(/\/$/, ''));
+    store.set('token', $('setToken').value.trim());
+    const r = Math.max(10, Math.min(500, +$('setRadius').value || 50)); store.set('radius', r);
+    locs.forEach((l) => { if (l.car) l.radius = r; });
+    $('dlgSettings').close(); saveLocs();
+  };
+  $('setCheck').onclick = () => triggerCheck(false);
+
+  // ---------- data laden
+  async function load() {
+    try {
+      const r = await fetch('data.json?t=' + Date.now());
+      data = await r.json();
+      const g = new Date(data.gegenereerd);
+      const ageH = (Date.now() - g) / 36e5;
+      $('age').textContent = `bijgewerkt ${fmt(data.gegenereerd)} · ${data.features.length} hinderzones` + (ageH > 3 ? ' · ⚠ verouderd' : '');
+      draw(); renderLocs();
+      const id = new URLSearchParams(location.search).get('id');
+      if (id) focusFeature(id, true);
+    } catch (e) {
+      $('age').textContent = 'data kon niet geladen worden';
+    }
+  }
+  drawLocs(); renderLocs(); load();
+  $('syncNote').textContent = gh().repo && gh().token
+    ? `☁ Pushmeldingen actief via ${gh().repo}.`
+    : 'Pushmeldingen nog niet ingesteld (⚙). Je plekken staan alleen op dit toestel.';
+  setInterval(load, 15 * 60 * 1000);
+})();
+</script>
+</body>
+</html>
