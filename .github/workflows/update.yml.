@@ -1,0 +1,54 @@
+name: Parkeerwacht - hinder ophalen en melden
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # elk uur (GitHub kan enkele minuten later starten)
+  workflow_dispatch: {}     # handmatig of vanuit de app ("Nu laten controleren")
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: parkeerwacht
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # onthoudt welke meldingen al verstuurd zijn (niet publiek, in tegenstelling tot de repo)
+      - name: Meldstatus herstellen
+        uses: actions/cache/restore@v4
+        with:
+          path: state.json
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: GIPOD ophalen en meldingen sturen
+        env:
+          WATCH_LOCATIONS: ${{ vars.WATCH_LOCATIONS }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: python3 scripts/fetch_and_notify.py
+
+      - name: Meldstatus bewaren
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.json
+          key: state-${{ github.run_id }}
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4
