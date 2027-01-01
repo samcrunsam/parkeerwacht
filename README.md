@@ -55,8 +55,9 @@ Tip: voeg de kaart toe aan je startscherm (Chrome: menu → *Toevoegen aan start
 
 ## Gebruik
 
-- **Parkeren:** tik op **Mijn auto staat hier** (of **Kies op kaart** als je al weg bent). Je ziet meteen of er iets gepland is, en de cloud stuurt vanaf dan meldingen.
-- **Vaste plek:** **+ Vaste plek volgen** voor thuis of werk (straal 75 m).
+- **Parkeren:** tik op **Mijn auto staat hier** (of **Auto op kaart** als je al weg bent), controleer de plek en tik op **Bewaren**. Met **Annuleren** verandert er niets.
+- **Weggereden:** tik bij je auto op **Auto is weg**. Je krijgt dan geen meldingen meer voor die plek.
+- **Vaste plek:** **Vaste plek** voor thuis of werk (straal 75 m). Alles staat samen onder **Mijn plekken**, met bij elke plek een knop **Toon** en **Wis**.
 - **Filters:** Nu / Morgen / 7 dagen / Alles, en per soort hinder.
 
 ## Lokaal testen
