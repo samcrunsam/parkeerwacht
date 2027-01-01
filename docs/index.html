@@ -24,15 +24,30 @@
   .chip { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 6px 12px; font-size: 13px; white-space: nowrap; cursor: pointer; color: var(--ink); }
   .chip.on { background: var(--ink); color: #fff; border-color: var(--ink); }
   .chip .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
-  #sheet { background: var(--card); border-top: 1px solid var(--line); max-height: 42%; overflow-y: auto; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); }
-  .actions { display: flex; gap: 8px; margin-bottom: 10px; }
+  #sheet { background: var(--card); border-top: 1px solid var(--line); max-height: 50%; overflow-y: auto; padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+  .actions .wide { grid-column: 1 / 3; }
   .btn { flex: 1; border: 0; border-radius: 10px; padding: 12px 10px; font-size: 15px; font-weight: 600; cursor: pointer; }
   .btn.primary { background: var(--auto); color: #fff; }
   .btn.secondary { background: #eef1f6; color: var(--ink); }
+  .btn:disabled { opacity: .5; }
+  #sheet h2 { font-size: 15px; margin: 0 0 8px; }
   .loc { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+  .loc.car { border: 2px solid var(--auto); background: #f3f6ff; }
   .loc-head { display: flex; align-items: center; gap: 8px; }
-  .loc-head b { flex: 1; }
-  .loc-head button { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 13px; }
+  .loc-head .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .loc-head .name small { display: block; color: var(--muted); font-size: 12px; }
+  .loc-head button { min-height: 44px; min-width: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); cursor: pointer; font-size: 14px; font-weight: 600; }
+  .loc-head button.del { color: var(--afgesloten); border-color: #efc4c7; }
+  .loc summary { cursor: pointer; padding: 8px 0 2px; font-size: 13px; color: var(--auto); }
+  #picker label { display: block; font-size: 13px; font-weight: 600; margin: 8px 0; }
+  #picker input { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; margin-top: 4px; }
+  #picker p { margin: 0; font-size: 14px; }
+  [hidden] { display: none !important; }
+  .pin { transform: translate(-50%, -100%); position: absolute; white-space: nowrap; padding: 4px 9px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #fff; background: var(--ok); border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+  .pin::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -6px; border: 6px solid transparent; border-bottom-width: 0; border-top-color: var(--ok); }
+  .pin.car { font-size: 15px; background: var(--auto); } .pin.car::after { border-top-color: var(--auto); }
+  .pin.new { background: var(--ink); } .pin.new::after { border-top-color: var(--ink); }
   .status { font-size: 14px; margin-top: 4px; }
   .status.ok { color: var(--ok); }
   .status.warn { color: var(--afgesloten); font-weight: 600; }
@@ -41,8 +56,6 @@
   .hit .when { font-weight: 600; }
   .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--afgesloten); color: #fff; margin-left: 4px; }
   .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
-  .pick-banner { position: absolute; top: 70px; left: 50%; transform: translateX(-50%); z-index: 1000; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; font-size: 14px; display: none; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
-  .pick-banner button { margin-left: 8px; background: #fff; color: var(--ink); border: 0; border-radius: 6px; padding: 4px 8px; }
   dialog { border: 0; border-radius: 14px; padding: 18px; width: min(460px, 92vw); }
   dialog::backdrop { background: rgba(0,0,0,.4); }
   dialog h2 { margin: 0 0 10px; font-size: 18px; }
@@ -79,17 +92,28 @@
   </div>
   <div id="map"></div>
   <div id="sheet">
-    <div class="actions">
-      <button class="btn primary" id="btnCar">🚗 Mijn auto staat hier</button>
-      <button class="btn secondary" id="btnPick">📍 Kies op kaart</button>
+    <div id="picker" hidden>
+      <h2 id="pickTitle"></h2>
+      <p id="pickText"></p>
+      <label id="pickNameBox">Naam<input id="pickName" maxlength="40" autocomplete="off"></label>
+      <div class="row">
+        <button class="btn secondary" id="pickCancel">✕ Annuleren</button>
+        <button class="btn primary" id="pickSave">✓ Bewaren</button>
+      </div>
     </div>
+    <div id="main">
+    <div class="actions">
+      <button class="btn primary wide" id="btnCar">🚗 Mijn auto staat hier</button>
+      <button class="btn secondary" id="btnPick">📍 Auto op kaart</button>
+      <button class="btn secondary" id="btnAddPlace">🏠 Vaste plek</button>
+    </div>
+    <h2>Mijn plekken</h2>
     <div id="locs"></div>
-    <button class="btn secondary" id="btnAddPlace" style="width:100%">+ Vaste plek volgen (thuis, werk...)</button>
     <p class="note" id="syncNote"></p>
     <p class="note">Bron: GIPOD (Digitaal Vlaanderen), open data. Alleen vergunde en geregistreerde hinder staat erin. Het bord op straat blijft altijd geldig: deze app is een hulpmiddel, geen garantie.</p>
+    </div>
   </div>
 </div>
-<div class="pick-banner" id="pickBanner"><span id="pickText">Tik op de kaart</span><button id="pickCancel">Annuleer</button></div>
 <div id="msg"></div>
 
 <dialog id="dlgSettings">
@@ -124,7 +148,7 @@
   let when = 'nu';
   const cats = new Set(['parkeerverbod', 'afgesloten']);
   let locs = store.get('locs', []);          // [{name, lat, lon, radius, car:true?}]
-  let pickMode = null;                       // 'car' | 'place'
+  let pick = null;                           // bezig met aanduiden: {mode: 'car'|'place', at: [lat, lon]|null}; pas na Bewaren telt het
   const layerById = new Map();
 
   const map = L.map('map', { preferCanvas: true, zoomControl: true }).setView([51.2093, 3.2247], 14);
@@ -133,6 +157,8 @@
   }).addTo(map);
   const hinderLayer = L.layerGroup().addTo(map);
   const locLayer = L.layerGroup().addTo(map);
+  const pickLayer = L.layerGroup().addTo(map);
+  if (window.ResizeObserver) new ResizeObserver(() => map.invalidateSize()).observe(document.getElementById('map'));
 
   const $ = (id) => document.getElementById(id);
   const toast = (t, ms = 3000) => { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => m.style.display = 'none', ms); };
@@ -207,18 +233,19 @@
       const c = lyr.getBounds().getCenter();
       const dot = L.circleMarker(c, { radius: 4, color, weight: 1, fillColor: color, fillOpacity: 0.9 }).bindPopup(popupHtml(p));
       const grp = L.layerGroup([lyr, dot]).addTo(hinderLayer);
+      for (const x of [lyr, dot]) x.on('click', (e) => { if (pick) { map.closePopup(); setPick(e.latlng.lat, e.latlng.lng); } });
       layerById.set(f.id, { grp, lyr, f });
     }
   }
 
   // ---------- locaties
+  const pin = (cls, text) => L.divIcon({ className: '', iconSize: [0, 0], html: `<div class="pin ${cls}">${esc(text)}</div>` });
   function drawLocs() {
     locLayer.clearLayers();
     for (const l of locs) {
       const color = l.car ? '#1d4ed8' : '#2a9d8f';
       L.circle([l.lat, l.lon], { radius: l.radius, color, weight: 2, fillOpacity: 0.08, dashArray: '4 4' }).addTo(locLayer);
-      L.marker([l.lat, l.lon], { icon: L.divIcon({ className: '', html: `<div style="font-size:24px;transform:translate(-8px,-14px)">${l.car ? '🚗' : '🏠'}</div>` }) })
-        .bindTooltip(esc(l.name)).addTo(locLayer);
+      L.marker([l.lat, l.lon], { icon: pin(l.car ? 'car' : '', l.car ? '🚗 Auto' : '🏠 ' + l.name), zIndexOffset: l.car ? 1000 : 0 }).addTo(locLayer);
     }
   }
   function hitsFor(l) {
@@ -229,39 +256,46 @@
       .filter((f) => distanceM(l.lat, l.lon, f.geometry) <= l.radius)
       .sort((x, y) => new Date(x.properties.start) - new Date(y.properties.start));
   }
-  function renderLocs() {
-    const box = $('locs'); box.innerHTML = '';
-    if (!locs.length) {
-      box.innerHTML = '<p class="note" style="margin-top:0">Tik op <b>Mijn auto staat hier</b> wanneer je parkeert. De app toont dan of er een parkeerverbod gepland is op die plek.</p>';
+  function locCard(l) {
+    const hits = hitsFor(l), now = new Date();
+    const div = document.createElement('div'); div.className = 'loc' + (l.car ? ' car' : '');
+    let status;
+    if (!data) status = '<div class="status">data laden...</div>';
+    else if (!hits.length) status = `<div class="status ok">✓ Niets gepland binnen ${l.radius} m</div>`;
+    else {
+      const active = new Date(hits[0].properties.start) <= now;
+      status = `<div class="status warn">⚠ ${hits.length} ${hits.length === 1 ? 'melding' : 'meldingen'} binnen ${l.radius} m · ${active ? 'NU ACTIEF' : 'vanaf ' + fmt(hits[0].properties.start)}</div>`;
     }
-    const now = new Date();
-    locs.forEach((l, i) => {
-      const hits = hitsFor(l);
-      const div = document.createElement('div'); div.className = 'loc';
-      const since = l.since ? ` · sinds ${fmt(l.since)}` : '';
-      let status;
-      if (!data) status = '<div class="status">data laden...</div>';
-      else if (!hits.length) status = `<div class="status ok">✓ Geen parkeerverbod of afsluiting gepland binnen ${l.radius} m</div>`;
-      else {
-        const first = hits[0].properties;
-        const active = new Date(first.start) <= now;
-        status = `<div class="status warn">⚠ ${hits.length} ${hits.length === 1 ? 'melding' : 'meldingen'} binnen ${l.radius} m${active ? ' · NU ACTIEF' : ''}</div>`;
-      }
-      div.innerHTML = `<div class="loc-head"><span>${l.car ? '🚗' : '🏠'}</span><b>${esc(l.name)}</b><span class="note" style="margin:0">${since}</span>
-        <button data-zoom="${i}">toon</button><button data-del="${i}">wis</button></div>${status}`;
+    const sub = l.car ? `geparkeerd${l.since ? ' sinds ' + fmt(l.since) : ''}` : 'vaste plek';
+    div.innerHTML = `<div class="loc-head"><span class="name"><b>${l.car ? '🚗 Mijn auto' : '🏠 ' + esc(l.name)}</b><small>${sub}</small></span>
+      <button class="show">Toon</button><button class="del">${l.car ? 'Auto is weg' : 'Wis'}</button></div>${status}`;
+    div.querySelector('.show').onclick = () => map.setView([l.lat, l.lon], 18);
+    div.querySelector('.del').onclick = () => {
+      if (!confirm(l.car ? 'Je auto niet langer volgen?' : `"${l.name}" wissen?`)) return;
+      locs = locs.filter((x) => x !== l); saveLocs();
+      toast(l.car ? 'Je auto wordt niet meer gevolgd.' : `"${l.name}" is gewist.`);
+    };
+    if (hits.length) {
+      const det = document.createElement('details');
+      det.innerHTML = '<summary>Bekijk de meldingen</summary>';
       for (const f of hits.slice(0, 10)) {
         const p = f.properties;
-        const active = new Date(p.start) <= now;
         const h = document.createElement('div');
         h.className = 'hit' + (p.cat === 'afgesloten' ? ' afgesloten' : '');
-        h.innerHTML = `<span class="when">${fmt(p.start)} → ${fmt(p.einde)}</span>${active ? '<span class="badge">nu</span>' : ''}<br>${LABELS[p.cat]}: ${esc(p.omschrijving.slice(0, 110))}`;
+        h.innerHTML = `<span class="when">${fmt(p.start)} → ${fmt(p.einde)}</span>${new Date(p.start) <= now ? '<span class="badge">nu</span>' : ''}<br>${LABELS[p.cat]}: ${esc(p.omschrijving.slice(0, 110))}`;
         h.onclick = () => focusFeature(f.id, true);
-        div.appendChild(h);
+        det.appendChild(h);
       }
-      box.appendChild(div);
-    });
-    box.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => { locs.splice(+b.dataset.del, 1); saveLocs(); });
-    box.querySelectorAll('[data-zoom]').forEach((b) => b.onclick = () => { const l = locs[+b.dataset.zoom]; map.setView([l.lat, l.lon], 18); });
+      if (hits.length > 10) det.insertAdjacentHTML('beforeend', `<p class="note">En nog ${hits.length - 10}. Zoom in op de kaart om ze te zien.</p>`);
+      div.appendChild(det);
+    }
+    return div;
+  }
+  function renderLocs() {
+    const box = $('locs'); box.innerHTML = '';
+    if (!locs.some((l) => l.car)) box.innerHTML = '<div class="loc"><b>🚗 Je auto wordt nu niet gevolgd</b><p class="note" style="margin:2px 0 0">Tik op "Mijn auto staat hier" wanneer je parkeert.</p></div>';
+    // auto altijd bovenaan
+    for (const l of [...locs].sort((a, b) => !!b.car - !!a.car)) box.appendChild(locCard(l));
   }
   function saveLocs(sync = true) {
     store.set('locs', locs); drawLocs(); renderLocs();
@@ -275,11 +309,10 @@
     const n = hitsFor(locs[0]).length;
     toast(n ? `⚠ ${n} geplande hinder bij je auto` : '✓ Auto opgeslagen. Niets gepland op deze plek.');
   }
-  function addPlace(lat, lon) {
-    const name = prompt('Naam voor deze plek?', 'Thuis');
-    if (!name) return;
-    locs.push({ name: name.slice(0, 40), lat: +lat.toFixed(6), lon: +lon.toFixed(6), radius: 75 });
-    saveLocs();
+  function addPlace(lat, lon, name) {
+    const l = { name, lat: +lat.toFixed(6), lon: +lon.toFixed(6), radius: 75 };
+    locs.push(l); saveLocs(); map.setView([lat, lon], 18);
+    toast(`"${name}" is bewaard.`);
   }
 
   // ---------- GitHub-sync (voor de pushmeldingen)
@@ -291,7 +324,10 @@
       headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28', ...(opts.headers || {}) },
     });
   }
-  async function syncLocs() {
+  // na elkaar versturen, zodat de laatste wijziging altijd wint
+  let syncing = Promise.resolve();
+  const syncLocs = () => (syncing = syncing.then(sendLocs));
+  async function sendLocs() {
     const { repo, token } = gh();
     if (!repo || !token) { $('syncNote').textContent = 'Pushmeldingen nog niet ingesteld (⚙). Je plekken staan alleen op dit toestel.'; return; }
     const value = JSON.stringify(locs.map(({ name, lat, lon, radius }) => ({ name, lat, lon, radius })));
@@ -326,30 +362,48 @@
     if (b.dataset.cat) { cats.has(b.dataset.cat) ? cats.delete(b.dataset.cat) : cats.add(b.dataset.cat); b.classList.toggle('on'); }
     draw();
   });
+  function startPick(mode) {
+    pick = { mode, at: null }; pickLayer.clearLayers();
+    $('pickTitle').textContent = mode === 'car' ? '🚗 Waar staat je auto?' : '🏠 Welke vaste plek wil je volgen?';
+    $('pickText').textContent = 'Tik op de kaart om de plek aan te duiden.';
+    $('pickNameBox').hidden = mode === 'car'; $('pickName').value = locs.some((l) => !l.car) ? '' : 'Thuis';
+    $('pickName').placeholder = 'bv. Werk';
+    $('pickSave').disabled = true;
+    $('main').hidden = true; $('picker').hidden = false; $('sheet').scrollTop = 0;
+  }
+  function setPick(lat, lon, text) {
+    pick.at = [lat, lon]; pickLayer.clearLayers();
+    const m = L.marker(pick.at, { icon: pin('new', pick.mode === 'car' ? '🚗 Hier?' : '🏠 Hier?'), draggable: true, zIndexOffset: 2000 }).addTo(pickLayer);
+    m.on('dragend', () => { const p = m.getLatLng(); if (pick) pick.at = [p.lat, p.lng]; });
+    $('pickText').textContent = text || 'Klopt dit? Tik op Bewaren, of tik ergens anders om te verplaatsen.';
+    $('pickSave').disabled = false;
+  }
+  function endPick() { pick = null; pickLayer.clearLayers(); $('picker').hidden = true; $('main').hidden = false; }
   $('btnCar').onclick = () => {
-    if (!navigator.geolocation) { startPick('car'); return; }
-    toast('Locatie bepalen...');
+    startPick('car');
+    if (!navigator.geolocation) return;
+    const mine = pick;
+    $('pickText').textContent = 'Je locatie wordt bepaald... Je kan ook zelf op de kaart tikken.';
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        if (pos.coords.accuracy > 60) toast(`Locatie is onnauwkeurig (±${Math.round(pos.coords.accuracy)} m). Sleep zo nodig via "Kies op kaart".`, 5000);
-        setCar(pos.coords.latitude, pos.coords.longitude);
+        if (pick !== mine || mine.at) return; // geannuleerd of al zelf aangeduid
+        const { latitude, longitude, accuracy } = pos.coords;
+        setPick(latitude, longitude, accuracy > 30 ? `Je locatie is maar tot op ${Math.round(accuracy)} m juist. Tik op de kaart om te verbeteren.` : '');
+        map.setView([latitude, longitude], 18);
       },
-      () => { toast('Geen toegang tot locatie. Tik je parkeerplek aan op de kaart.'); startPick('car'); },
+      () => { if (pick === mine && !mine.at) $('pickText').textContent = 'Je locatie is niet beschikbaar. Tik op de kaart waar je auto staat.'; },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
   };
   $('btnPick').onclick = () => startPick('car');
   $('btnAddPlace').onclick = () => startPick('place');
-  function startPick(mode) {
-    pickMode = mode;
-    $('pickText').textContent = mode === 'car' ? 'Tik op de plek waar je auto staat' : 'Tik op de plek die je wil volgen';
-    $('pickBanner').style.display = 'block';
-  }
-  $('pickCancel').onclick = () => { pickMode = null; $('pickBanner').style.display = 'none'; };
-  map.on('click', (e) => {
-    if (!pickMode) return;
-    const m = pickMode; pickMode = null; $('pickBanner').style.display = 'none';
-    m === 'car' ? setCar(e.latlng.lat, e.latlng.lng) : addPlace(e.latlng.lat, e.latlng.lng);
-  });
+  $('pickCancel').onclick = () => { endPick(); toast('Geannuleerd. Er is niets gewijzigd.'); };
+  $('pickSave').onclick = () => {
+    const { mode, at } = pick, name = $('pickName').value.trim();
+    if (mode === 'place' && !name) { toast('Geef de plek een naam.'); $('pickName').focus(); return; }
+    endPick();
+    mode === 'car' ? setCar(...at) : addPlace(...at, name);
+  };
+  map.on('click', (e) => { if (pick) setPick(e.latlng.lat, e.latlng.lng); });
   function focusFeature(id, openPopup) {
     let entry = layerById.get(id);
     if (!entry && data) { // valt buiten de huidige filter: toon alles
@@ -392,6 +446,8 @@
       $('age').textContent = 'data kon niet geladen worden';
     }
   }
+  const parked = locs.find((l) => l.car);
+  if (parked) map.setView([parked.lat, parked.lon], 16);
   drawLocs(); renderLocs(); load();
   $('syncNote').textContent = gh().repo && gh().token
     ? `☁ Pushmeldingen actief via ${gh().repo}.`
