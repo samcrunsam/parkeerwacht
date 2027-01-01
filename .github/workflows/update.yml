@@ -34,7 +34,7 @@ jobs:
 
       - name: GIPOD ophalen en meldingen sturen
         env:
-          WATCH_LOCATIONS: ${{ vars.WATCH_LOCATIONS }}
+          WATCH_LOCATIONS: ${{ secrets.WATCH_LOCATIONS }}   # secret: GitHub verbergt de waarde in de logboeken
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
           APP_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python3 scripts/fetch_and_notify.py
