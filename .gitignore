@@ -2,3 +2,5 @@ __pycache__/
 state.json
 /straten.json
 docs/straten.json
+node_modules/
+tests/plekken.json

@@ -19,8 +19,8 @@ jobs:
         run: |
           time python3 scripts/fetch_and_notify.py
           ls -l docs/*.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: gegevens
-          path: docs/*.json
-          retention-days: 3
+      - name: App testen in een browser
+        run: |
+          npm install --no-save --silent playwright-core leaflet@1.9.4
+          node tests/test_app.mjs
+          python3 tests/vergelijk.py
