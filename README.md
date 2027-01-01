@@ -20,7 +20,7 @@ GitHub Pages: docs/index.html + data.json  ◄── jij opent de kaart op je gs
 ```
 
 - **Bron:** GIPOD-collectie `HINDER`. Elk item zegt expliciet `Parkeerverbod`, `Geen doorgang voor gemotoriseerd verkeer`, enz.
-- **Meldingen** komen bij: een nieuw parkeerverbod of een nieuwe afsluiting binnen de straal, een wijziging daarvan, en een herinnering 36 uur voor de start.
+- **Meldingen** komen bij: een nieuw parkeerverbod of een nieuwe afsluiting in je eigen straat, een wijziging daarvan, en een herinnering 36 uur voor de start.
 - **Kosten:** 0 euro. GitHub (publieke repo), GitHub Pages en ntfy.sh zijn gratis.
 
 ## Installatie (ongeveer 20 minuten, eenmalig)
@@ -57,7 +57,7 @@ Tip: voeg de kaart toe aan je startscherm (Chrome: menu → *Toevoegen aan start
 
 - **Parkeren:** tik op **Mijn auto staat hier** (of **Auto op kaart** als je al weg bent), controleer de plek en tik op **Bewaren**. Met **Annuleren** verandert er niets.
 - **Weggereden:** tik bij je auto op **Auto is weg**. Je krijgt dan geen meldingen meer voor die plek.
-- **Vaste plek:** **Vaste plek** voor thuis of werk (straal 75 m). Alles staat samen onder **Mijn plekken**, met bij elke plek een knop **Toon** en **Wis**.
+- **Vaste plek:** **Vaste plek** voor thuis of werk. Alles staat samen onder **Mijn plekken**, met bij elke plek een knop **Toon** en **Wis**.
 - **Filters:** Nu / Morgen / 7 dagen / Alles, en per soort hinder.
 
 ## Lokaal testen
@@ -75,7 +75,8 @@ Met `DRY_RUN=1` worden meldingen enkel getoond, niet verstuurd. Met `OFFLINE=1` 
 - **Geen garantie.** Alleen vergunde en in GIPOD geregistreerde hinder staat erin. Uit een meting (december 2026)
   bleek dat ongeveer 90% van de korte politievergunningen minstens 2 dagen vooraf in GIPOD staat en ongeveer 10% pas minder dan 24 uur vooraf.
   Het bord op straat blijft juridisch geldig.
-- **De straal** rond je auto staat standaard op 50 m. Een verbod aan de overkant of een paar huizen verder kan je dus raken.
+- **Eigen straat.** De app volgt je eigen straat, standaard tot 100 m voor en achter je plek (instelbaar via ⚙). Hinder in een zijstraat telt niet mee.
+  Stopt je straatnaam, dan stopt ook het stuk dat gevolgd wordt. Is er geen straat in de buurt, dan geldt een cirkel van 50 m.
 - **GitHub schakelt geplande workflows uit** na 60 dagen zonder activiteit in de repo. Je krijgt daar vooraf een mail over.
   Eén klik op "Enable workflow" (of een kleine wijziging in de repo) volstaat.
 - **Privacy:** je locaties staan versleuteld als repository-secret en komen niet in de logboeken, de meldstatus in de Actions-cache bevat alleen onleesbare afdrukken,

@@ -41,7 +41,7 @@
   .loc-head button.del { color: var(--afgesloten); border-color: #efc4c7; }
   .loc summary { cursor: pointer; padding: 8px 0 2px; font-size: 13px; color: var(--auto); }
   #picker label { display: block; font-size: 13px; font-weight: 600; margin: 8px 0; }
-  #picker input { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; margin-top: 4px; }
+  #picker input, #picker select { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 16px; margin-top: 4px; }
   #picker p { margin: 0; font-size: 14px; }
   [hidden] { display: none !important; }
   .pin { transform: translate(-50%, -100%); position: absolute; white-space: nowrap; padding: 4px 9px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #fff; background: var(--ok); border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
@@ -95,6 +95,7 @@
     <div id="picker" hidden>
       <h2 id="pickTitle"></h2>
       <p id="pickText"></p>
+      <label id="pickStreetBox" hidden>Straat<select id="pickStreet"></select></label>
       <label id="pickNameBox">Naam<input id="pickName" maxlength="40" autocomplete="off"></label>
       <div class="row">
         <button class="btn secondary" id="pickCancel">✕ Annuleren</button>
@@ -121,7 +122,7 @@
   <p>Om pushmeldingen te krijgen als je niet in de app kijkt, bewaart de app je gevolgde plekken versleuteld als GitHub-secret. Alleen de uurlijkse controle kan ze lezen. Zie de handleiding (README).</p>
   <label>GitHub-repository (eigenaar/naam)<input id="setRepo" placeholder="bv. jouwnaam/parkeerwacht"></label>
   <label>GitHub-token (fine-grained, enkel deze repo)<input id="setToken" type="password" autocomplete="off" placeholder="github_pat_..."></label>
-  <label>Straal rond je auto (meter)<input id="setRadius" type="number" min="10" max="500" value="50"></label>
+  <label>Hoe ver voor en achter je plek, langs je eigen straat (meter)<input id="setRadius" type="number" min="20" max="500" value="100"></label>
   <p>Het token blijft alleen op dit toestel (lokale opslag van de browser).</p>
   <div class="row">
     <button class="btn secondary" id="setCancel">Sluiten</button>
@@ -145,6 +146,7 @@
   };
 
   let data = null;
+  let streets = null;                        // [[linkernaam, rechternaam, [[lon, lat], ...]], ...] uit het Wegenregister
   let when = 'nu';
   const cats = new Set(['parkeerverbod', 'afgesloten']);
   let locs = store.get('locs', []);          // [{name, lat, lon, radius, car:true?}]
@@ -153,7 +155,7 @@
 
   const map = L.map('map', { preferCanvas: true, zoomControl: true }).setView([51.2093, 3.2247], 14);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19, attribution: '&copy; OpenStreetMap-bijdragers | hinder: GIPOD',
+    maxZoom: 19, attribution: '&copy; OpenStreetMap-bijdragers | hinder: GIPOD, straten: Wegenregister (Digitaal Vlaanderen)',
   }).addTo(map);
   const hinderLayer = L.layerGroup().addTo(map);
   const locLayer = L.layerGroup().addTo(map);
@@ -182,12 +184,13 @@
     if (g.type === 'Point') yield [[c], false];
     else if (g.type === 'LineString' || g.type === 'MultiPoint') yield [c, false];
     else if (g.type === 'MultiLineString') for (const l of c) yield [l, false];
-    else if (g.type === 'Polygon') for (const r of c) yield [r, true];
-    else if (g.type === 'MultiPolygon') for (const p of c) for (const r of p) yield [r, true];
+    else if (g.type === 'Polygon') for (const r of c) yield [r, 1];
+    else if (g.type === 'MultiPolygon') for (let n = 0; n < c.length; n++) for (const r of c[n]) yield [r, n + 1];
   }
   function distanceM(lat, lon, g) {
     const kx = Math.cos(lat * Math.PI / 180) * 111320, ky = 110540;
     let best = Infinity;
+    const odd = new Map(); // per polygoon: binnen een oneven aantal ringen = erin, binnen een gat = erbuiten
     for (const [ring, isPoly] of rings(g)) {
       const pts = ring.map((p) => [(p[0] - lon) * kx, (p[1] - lat) * ky]);
       if (isPoly && pts.length >= 3) {
@@ -196,7 +199,7 @@
           const [xi, yi] = pts[i], [xj, yj] = pts[j];
           if ((yi > 0) !== (yj > 0) && 0 < (xj - xi) * (0 - yi) / ((yj - yi) || 1e-12) + xi) inside = !inside;
         }
-        if (inside) return 0;
+        odd.set(isPoly, (odd.get(isPoly) || false) !== inside);
       }
       if (pts.length === 1) { best = Math.min(best, Math.hypot(...pts[0])); continue; }
       for (let i = 0; i < pts.length - 1; i++) {
@@ -206,8 +209,77 @@
         best = Math.min(best, Math.hypot(x1 + t * dx, y1 + t * dy));
       }
     }
-    return best;
+    return [...odd.values()].some(Boolean) ? 0 : best;
   }
+
+  // ---------- eigen straat volgen
+  const reach = () => store.get('afstand', 100);
+  const metres = (lat) => [Math.cos(lat * Math.PI / 180) * 111320, 110540];
+  // straten binnen 40 m, dichtste eerst: [{name, d, i, seg, t}]
+  function streetsNear(lat, lon) {
+    const [kx, ky] = metres(lat), best = new Map();
+    (streets || []).forEach(([left, right, pts], i) => {
+      for (let s = 0; s < pts.length - 1; s++) {
+        const x1 = (pts[s][0] - lon) * kx, y1 = (pts[s][1] - lat) * ky, dx = (pts[s + 1][0] - pts[s][0]) * kx, dy = (pts[s + 1][1] - pts[s][1]) * ky;
+        const L2 = dx * dx + dy * dy; if (!L2) continue;
+        const t = Math.max(0, Math.min(1, -(x1 * dx + y1 * dy) / L2)), d = Math.hypot(x1 + t * dx, y1 + t * dy);
+        if (d > 40) continue;
+        const name = dx * -y1 - dy * -x1 >= 0 ? left : right;
+        if (!best.has(name) || d < best.get(name).d) best.set(name, { name, d, i, seg: s, t });
+      }
+    });
+    return [...best.values()].sort((a, b) => a.d - b.d);
+  }
+  // alle stukken van deze straat tot `dist` meter ver, gemeten langs de straat
+  function pathAlong(hit, lat, dist) {
+    const [kx, ky] = metres(lat), len = (a, b) => Math.hypot((a[0] - b[0]) * kx, (a[1] - b[1]) * ky);
+    const mix = (a, b, t) => [+(a[0] + (b[0] - a[0]) * t).toFixed(6), +(a[1] + (b[1] - a[1]) * t).toFixed(6)];
+    const mine = streets.filter((r) => r[0] === hit.name || r[1] === hit.name).map((r) => r[2]);
+    const key = (p) => p.join(), ends = new Map();
+    for (const p of mine) for (const e of [p[0], p[p.length - 1]]) ends.set(key(e), [...(ends.get(key(e)) || []), p]);
+    const out = [], left = new Map(), queue = [];
+    const walk = (pts, rest) => { // volgt een lijn; geeft over hoeveel meter er op het einde nog rest
+      const line = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const d = len(pts[i - 1], pts[i]);
+        if (d >= rest) { line.push(mix(pts[i - 1], pts[i], rest / d)); out.push(line); return 0; }
+        rest -= d; line.push(pts[i]);
+      }
+      out.push(line); return rest;
+    };
+    const arrive = (p, rest) => { if (rest > 0.5 && rest > (left.get(key(p)) || 0) + 0.5) { left.set(key(p), rest); queue.push([p, rest]); } };
+    const own = streets[hit.i][2], at = mix(own[hit.seg], own[hit.seg + 1], hit.t);
+    arrive(own[own.length - 1], walk([at, ...own.slice(hit.seg + 1)], dist));
+    arrive(own[0], walk([at, ...own.slice(0, hit.seg + 1).reverse()], dist));
+    while (queue.length) {
+      const [p, rest] = queue.shift();
+      if (rest < left.get(key(p))) continue;
+      for (const pts of ends.get(key(p)) || []) {
+        if (pts === own) continue;
+        const fwd = key(pts[0]) === key(p) ? pts : [...pts].reverse();
+        arrive(fwd[fwd.length - 1], walk(fwd, rest));
+      }
+    }
+    return out;
+  }
+  // zet straat en pad op een plek; zonder straat in de buurt blijft de cirkel gelden
+  function follow(l, name) {
+    const near = streetsNear(l.lat, l.lon), hit = near.find((h) => h.name === (name || l.straat)) || near[0];
+    l.radius = 50; delete l.straat; delete l.pad; delete l.afstand;
+    if (hit) { l.straat = hit.name; l.afstand = reach(); l.pad = pathAlong(hit, l.lat, l.afstand); }
+    return l;
+  }
+  // zelfde regel als relevant() in het Python-script
+  function relevant(l, f) {
+    const on = f.properties.straten;
+    if (!l.pad || !on) return distanceM(l.lat, l.lon, f.geometry) <= l.radius;
+    const path = { type: 'MultiLineString', coordinates: l.pad };
+    const near = (on[l.straat] || []).filter((c) => distanceM(c[1], c[0], path) <= 4);
+    if (!near.length) return false;
+    const xs = near.map((c) => c[0]), ys = near.map((c) => c[1]), [kx, ky] = metres(l.lat);
+    return near.reduce((n, c) => n + c[2], 0) >= 30 || Math.hypot((Math.max(...xs) - Math.min(...xs)) * kx, (Math.max(...ys) - Math.min(...ys)) * ky) >= 15;
+  }
+  const scope = (l) => l.pad ? `in ${esc(l.straat)}, ${l.afstand} m voor en achter` : `binnen ${l.radius} m`;
 
   // ---------- kaart tekenen
   function popupHtml(p) {
@@ -244,7 +316,8 @@
     locLayer.clearLayers();
     for (const l of locs) {
       const color = l.car ? '#1d4ed8' : '#2a9d8f';
-      L.circle([l.lat, l.lon], { radius: l.radius, color, weight: 2, fillOpacity: 0.08, dashArray: '4 4' }).addTo(locLayer);
+      if (l.pad) L.polyline(l.pad.map((line) => line.map(([x, y]) => [y, x])), { color, weight: 10, opacity: 0.45, interactive: false }).addTo(locLayer);
+      else L.circle([l.lat, l.lon], { radius: l.radius, color, weight: 2, fillOpacity: 0.08, dashArray: '4 4', interactive: false }).addTo(locLayer);
       L.marker([l.lat, l.lon], { icon: pin(l.car ? 'car' : '', l.car ? '🚗 Auto' : '🏠 ' + l.name), zIndexOffset: l.car ? 1000 : 0 }).addTo(locLayer);
     }
   }
@@ -253,7 +326,7 @@
     const now = new Date();
     return data.features
       .filter((f) => (f.properties.cat === 'parkeerverbod' || f.properties.cat === 'afgesloten') && new Date(f.properties.einde) >= now)
-      .filter((f) => distanceM(l.lat, l.lon, f.geometry) <= l.radius)
+      .filter((f) => relevant(l, f))
       .sort((x, y) => new Date(x.properties.start) - new Date(y.properties.start));
   }
   function locCard(l) {
@@ -261,12 +334,12 @@
     const div = document.createElement('div'); div.className = 'loc' + (l.car ? ' car' : '');
     let status;
     if (!data) status = '<div class="status">data laden...</div>';
-    else if (!hits.length) status = `<div class="status ok">✓ Niets gepland binnen ${l.radius} m</div>`;
+    else if (!hits.length) status = `<div class="status ok">✓ Niets gepland</div>`;
     else {
       const active = new Date(hits[0].properties.start) <= now;
-      status = `<div class="status warn">⚠ ${hits.length} ${hits.length === 1 ? 'melding' : 'meldingen'} binnen ${l.radius} m · ${active ? 'NU ACTIEF' : 'vanaf ' + fmt(hits[0].properties.start)}</div>`;
+      status = `<div class="status warn">⚠ ${hits.length} ${hits.length === 1 ? 'melding' : 'meldingen'} · ${active ? 'NU ACTIEF' : 'vanaf ' + fmt(hits[0].properties.start)}</div>`;
     }
-    const sub = l.car ? `geparkeerd${l.since ? ' sinds ' + fmt(l.since) : ''}` : 'vaste plek';
+    const sub = (l.car && l.since ? `sinds ${fmt(l.since)}<br>` : '') + scope(l);
     div.innerHTML = `<div class="loc-head"><span class="name"><b>${l.car ? '🚗 Mijn auto' : '🏠 ' + esc(l.name)}</b><small>${sub}</small></span>
       <button class="show">Toon</button><button class="del">${l.car ? 'Auto is weg' : 'Wis'}</button></div>${status}`;
     div.querySelector('.show').onclick = () => map.setView([l.lat, l.lon], 18);
@@ -301,16 +374,15 @@
     store.set('locs', locs); drawLocs(); renderLocs();
     if (sync) syncLocs();
   }
-  function setCar(lat, lon) {
-    const radius = store.get('radius', 50);
+  function setCar(lat, lon, street) {
     locs = locs.filter((l) => !l.car);
-    locs.unshift({ name: 'Auto', lat: +lat.toFixed(6), lon: +lon.toFixed(6), radius, car: true, since: new Date().toISOString() });
+    locs.unshift(follow({ name: 'Auto', lat: +lat.toFixed(6), lon: +lon.toFixed(6), car: true, since: new Date().toISOString() }, street));
     saveLocs(); map.setView([lat, lon], 18);
     const n = hitsFor(locs[0]).length;
-    toast(n ? `⚠ ${n} geplande hinder bij je auto` : '✓ Auto opgeslagen. Niets gepland op deze plek.');
+    toast(n ? `⚠ ${n} ${n === 1 ? 'melding' : 'meldingen'} bij je auto` : '✓ Auto opgeslagen. Niets gepland op deze plek.');
   }
-  function addPlace(lat, lon, name) {
-    const l = { name, lat: +lat.toFixed(6), lon: +lon.toFixed(6), radius: 75 };
+  function addPlace(lat, lon, name, street) {
+    const l = follow({ name, lat: +lat.toFixed(6), lon: +lon.toFixed(6) }, street);
     locs.push(l); saveLocs(); map.setView([lat, lon], 18);
     toast(`"${name}" is bewaard.`);
   }
@@ -330,7 +402,7 @@
   async function sendLocs() {
     const { repo, token } = gh();
     if (!repo || !token) { $('syncNote').textContent = 'Pushmeldingen nog niet ingesteld (⚙). Je plekken staan alleen op dit toestel.'; return; }
-    const value = JSON.stringify(locs.map(({ name, lat, lon, radius }) => ({ name, lat, lon, radius })));
+    const value = JSON.stringify(locs.map(({ name, lat, lon, radius, straat, pad }) => ({ name, lat, lon, radius, straat, pad })));
     try {
       // versleutelen op dit toestel; alleen GitHub Actions kan de plekken weer lezen
       const k = await ghFetch('/actions/secrets/public-key', { cache: 'no-store' });
@@ -368,13 +440,16 @@
     $('pickText').textContent = 'Tik op de kaart om de plek aan te duiden.';
     $('pickNameBox').hidden = mode === 'car'; $('pickName').value = locs.some((l) => !l.car) ? '' : 'Thuis';
     $('pickName').placeholder = 'bv. Werk';
-    $('pickSave').disabled = true;
+    $('pickSave').disabled = true; $('pickStreetBox').hidden = true; $('pickStreet').innerHTML = '';
     $('main').hidden = true; $('picker').hidden = false; $('sheet').scrollTop = 0;
   }
   function setPick(lat, lon, text) {
     pick.at = [lat, lon]; pickLayer.clearLayers();
     const m = L.marker(pick.at, { icon: pin('new', pick.mode === 'car' ? '🚗 Hier?' : '🏠 Hier?'), draggable: true, zIndexOffset: 2000 }).addTo(pickLayer);
-    m.on('dragend', () => { const p = m.getLatLng(); if (pick) pick.at = [p.lat, p.lng]; });
+    m.on('dragend', () => { const p = m.getLatLng(); if (pick) setPick(p.lat, p.lng); });
+    const near = streetsNear(lat, lon);
+    $('pickStreet').innerHTML = near.map((h) => `<option>${esc(h.name)}</option>`).join('');
+    $('pickStreetBox').hidden = !near.length;
     $('pickText').textContent = text || 'Klopt dit? Tik op Bewaren, of tik ergens anders om te verplaatsen.';
     $('pickSave').disabled = false;
   }
@@ -398,10 +473,10 @@
   $('btnAddPlace').onclick = () => startPick('place');
   $('pickCancel').onclick = () => { endPick(); toast('Geannuleerd. Er is niets gewijzigd.'); };
   $('pickSave').onclick = () => {
-    const { mode, at } = pick, name = $('pickName').value.trim();
+    const { mode, at } = pick, name = $('pickName').value.trim(), street = $('pickStreet').value;
     if (mode === 'place' && !name) { toast('Geef de plek een naam.'); $('pickName').focus(); return; }
     endPick();
-    mode === 'car' ? setCar(...at) : addPlace(...at, name);
+    mode === 'car' ? setCar(...at, street) : addPlace(...at, name, street);
   };
   map.on('click', (e) => { if (pick) setPick(e.latlng.lat, e.latlng.lng); });
   function focusFeature(id, openPopup) {
@@ -418,15 +493,15 @@
   }
 
   $('btnSettings').onclick = () => {
-    $('setRepo').value = store.get('repo', ''); $('setToken').value = store.get('token', ''); $('setRadius').value = store.get('radius', 50);
+    $('setRepo').value = store.get('repo', ''); $('setToken').value = store.get('token', ''); $('setRadius').value = reach();
     $('dlgSettings').showModal();
   };
   $('setCancel').onclick = () => $('dlgSettings').close();
   $('setSave').onclick = () => {
     store.set('repo', $('setRepo').value.trim().replace(/^https:\/\/github.com\//, '').replace(/\/$/, ''));
     store.set('token', $('setToken').value.trim());
-    const r = Math.max(10, Math.min(500, +$('setRadius').value || 50)); store.set('radius', r);
-    locs.forEach((l) => { if (l.car) l.radius = r; });
+    store.set('afstand', Math.max(20, Math.min(500, +$('setRadius').value || 100)));
+    if (streets) locs.forEach((l) => follow(l));
     $('dlgSettings').close(); saveLocs();
   };
   $('setCheck').onclick = () => triggerCheck(false);
@@ -448,7 +523,16 @@
   }
   const parked = locs.find((l) => l.car);
   if (parked) map.setView([parked.lat, parked.lon], 16);
-  drawLocs(); renderLocs(); load();
+  async function loadStreets() {
+    try {
+      const r = await fetch('straten.json'); if (!r.ok) return;
+      streets = await r.json();
+      // plekken van voor deze versie krijgen nu ook hun straat
+      const old = locs.filter((l) => !l.pad && streetsNear(l.lat, l.lon).length);
+      if (old.length) { old.forEach((l) => follow(l)); saveLocs(); }
+    } catch { /* zonder straten blijft de cirkel gelden */ }
+  }
+  drawLocs(); renderLocs(); load(); loadStreets();
   $('syncNote').textContent = gh().repo && gh().token
     ? `☁ Pushmeldingen actief via ${gh().repo}.`
     : 'Pushmeldingen nog niet ingesteld (⚙). Je plekken staan alleen op dit toestel.';

@@ -28,9 +28,11 @@ jobs:
       - name: Meldstatus herstellen
         uses: actions/cache/restore@v4
         with:
-          path: state.json
-          key: state-${{ github.run_id }}
-          restore-keys: state-
+          path: |
+            state.json
+            straten.json
+          key: status-${{ github.run_id }}
+          restore-keys: status-
 
       - name: GIPOD ophalen en meldingen sturen
         env:
@@ -43,8 +45,10 @@ jobs:
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: state.json
-          key: state-${{ github.run_id }}
+          path: |
+            state.json
+            straten.json
+          key: status-${{ github.run_id }}
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

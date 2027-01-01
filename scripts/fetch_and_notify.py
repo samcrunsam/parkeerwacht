@@ -5,12 +5,15 @@ voor de locaties die je volgt.
 Alleen standaard-Python, geen extra pakketten nodig.
 
 Omgevingsvariabelen:
-  WATCH_LOCATIONS  JSON-lijst: [{"name": "Auto", "lat": 51.2, "lon": 3.22, "radius": 50}]
+  WATCH_LOCATIONS  JSON-lijst: [{"name": "Auto", "lat": 51.2, "lon": 3.22, "radius": 50,
+                    "straat": "Langestraat", "pad": [[[3.22, 51.2], [3.221, 51.2]]]}]
+                   Met straat en pad tellen alleen zones in dat stuk straat, anders de cirkel (radius).
   NTFY_TOPIC       geheime ntfy-topicnaam (leeg = geen meldingen)
   NTFY_SERVER      standaard https://ntfy.sh
   APP_URL          link naar je kaart (voor klikbare meldingen), optioneel
   STATE_FILE       standaard state.json (onthoudt wat al gemeld is)
   OUT_FILE         standaard docs/data.json
+  STREETS_CACHE    standaard straten.json (wordt wekelijks vernieuwd)
   DAYS_AHEAD       standaard 90
   DRY_RUN=1        meldingen enkel tonen, niet versturen
 """
@@ -27,6 +30,8 @@ import time
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
+
+import straten
 
 API = "https://geo.api.vlaanderen.be/GIPOD/ogc/features/v1/collections/HINDER/items"
 BBOX = "3.15,51.16,3.30,51.34"  # groot-Brugge (bevat ook stukjes buurgemeenten)
@@ -149,7 +154,7 @@ def simplify(f: dict) -> dict | None:
 # ---------------------------------------------------------------- geometrie
 
 def _rings(geom: dict):
-    """Geeft (ring, is_polygon) terug in lon/lat."""
+    """Geeft (ring, nummer van de polygoon) terug in lon/lat; 0 voor punten en lijnen."""
     t, c = geom["type"], geom["coordinates"]
     if t == "Point":
         yield [c], False
@@ -160,11 +165,11 @@ def _rings(geom: dict):
             yield line, False
     elif t == "Polygon":
         for ring in c:
-            yield ring, True
+            yield ring, 1
     elif t == "MultiPolygon":
-        for poly in c:
+        for n, poly in enumerate(c, 1):
             for ring in poly:
-                yield ring, True
+                yield ring, n
 
 
 def distance_m(lat: float, lon: float, geom: dict) -> float:
@@ -176,6 +181,7 @@ def distance_m(lat: float, lon: float, geom: dict) -> float:
         return ((pt[0] - lon) * kx, (pt[1] - lat) * ky)
 
     best = float("inf")
+    odd: dict = {}  # per polygoon: binnen een oneven aantal ringen = erin, binnen een gat = erbuiten
     for ring, is_poly in _rings(geom):
         pts = [xy(p) for p in ring]
         if is_poly and len(pts) >= 3:
@@ -187,8 +193,7 @@ def distance_m(lat: float, lon: float, geom: dict) -> float:
                 if (yi > 0) != (yj > 0) and 0 < (xj - xi) * (0 - yi) / ((yj - yi) or 1e-12) + xi:
                     inside = not inside
                 j = i
-            if inside:
-                return 0.0
+            odd[is_poly] = odd.get(is_poly, False) != inside
         if len(pts) == 1:
             best = min(best, math.hypot(*pts[0]))
             continue
@@ -197,7 +202,7 @@ def distance_m(lat: float, lon: float, geom: dict) -> float:
             L = dx * dx + dy * dy
             t = 0.0 if L == 0 else max(0.0, min(1.0, -(x1 * dx + y1 * dy) / L))
             best = min(best, math.hypot(x1 + t * dx, y1 + t * dy))
-    return best
+    return 0.0 if any(odd.values()) else best
 
 
 # ---------------------------------------------------------------- meldingen
@@ -226,7 +231,7 @@ def load_locations() -> list[dict]:
     for l in locs:
         try:
             out.append({"name": str(l.get("name") or "Locatie"), "lat": float(l["lat"]), "lon": float(l["lon"]),
-                        "radius": float(l.get("radius") or 50)})
+                        "radius": float(l.get("radius") or 50), "straat": l.get("straat"), "pad": l.get("pad") or None})
         except (KeyError, TypeError, ValueError):
             print("  ongeldige locatie overgeslagen", file=sys.stderr)
     return out
@@ -235,6 +240,21 @@ def load_locations() -> list[dict]:
 def scramble(secret: str, text: str) -> str:
     """Onleesbare afdruk voor de meldstatus: zonder de geheime topicnaam niet te herleiden tot een plek."""
     return hmac.new(secret.encode("utf-8"), text.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def relevant(loc: dict, f: dict) -> bool:
+    """Ligt deze zone bij de gevolgde plek? Zelfde regel als in docs/index.html."""
+    on_streets = f["properties"].get("straten")
+    if not loc.get("pad") or on_streets is None:
+        return distance_m(loc["lat"], loc["lon"], f["geometry"]) <= loc["radius"]
+    path = {"type": "MultiLineString", "coordinates": loc["pad"]}
+    near = [c for c in on_streets.get(loc["straat"], []) if distance_m(c[1], c[0], path) <= 4]
+    if not near:
+        return False
+    lons, lats = [c[0] for c in near], [c[1] for c in near]
+    length = math.hypot((max(lons) - min(lons)) * math.cos(math.radians(loc["lat"])) * 111320, (max(lats) - min(lats)) * 110540)
+    # een zone in een zijstraat raakt hoogstens een paar meter van de eigen straat
+    return sum(c[2] for c in near) >= 30 or length >= 15
 
 
 def check_locations(features: list[dict], locs: list[dict], state: dict, now: datetime, cfg: dict) -> dict:
@@ -252,7 +272,7 @@ def check_locations(features: list[dict], locs: list[dict], state: dict, now: da
             start = parse_dt(p["start"])
             if not end or end < now or not start:
                 continue
-            if distance_m(loc["lat"], loc["lon"], f["geometry"]) > loc["radius"]:
+            if not relevant(loc, f):
                 continue
             key = scramble(cfg["topic"], f"{loc_key}|{f['id']}")
             version = scramble(cfg["topic"], f"{key}|{p['gewijzigd']}")
@@ -335,6 +355,15 @@ def main() -> int:
             raise RuntimeError("GIPOD gaf 0 items terug: data.json niet overschreven")
 
         os.makedirs(os.path.dirname(out_file) or ".", exist_ok=True)
+        rows = straten.load(os.environ.get("STREETS_CACHE", "straten.json"), BBOX)
+        print(f"  {len(rows)} stukken straat uit het Wegenregister")
+        if rows:
+            index = straten.Index(rows, sum(float(v) for v in BBOX.split(",")[1::2]) / 2)
+            for f in feats:
+                if f["properties"]["cat"] in NOTIFY_CATS:
+                    f["properties"]["straten"] = index.assign(f["geometry"])
+            with open(os.path.join(os.path.dirname(out_file), "straten.json"), "w", encoding="utf-8") as fh:
+                json.dump(rows, fh, ensure_ascii=False, separators=(",", ":"))
         with open(out_file, "w", encoding="utf-8") as fh:
             json.dump({"type": "FeatureCollection", "gegenereerd": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "aantallen": counts,
                        "features": feats}, fh, ensure_ascii=False, separators=(",", ":"))
