@@ -41,4 +41,9 @@ for name, (geom, want) in CASES.items():
     got = app.relevant(LOC, f)
     bad += got != want
     print("OK  " if got == want else "FOUT", name)
+loop = {"type": "Polygon", "coordinates": [box(-500, -500, 500, 500)["coordinates"][0], box(-480, -480, 480, 480)["coordinates"][0]]}
+for name, got, want in (("midden in een lus is niet op het parcours", app.distance_m(LAT, LON, loop) > 400, True),
+                        ("op de lus zelf wel", app.distance_m(ll(0, 490)[1], LON, loop), 0)):
+    bad += got != want
+    print("OK  " if got == want else "FOUT", name)
 sys.exit(1 if bad else 0)

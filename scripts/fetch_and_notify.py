@@ -154,7 +154,7 @@ def simplify(f: dict) -> dict | None:
 # ---------------------------------------------------------------- geometrie
 
 def _rings(geom: dict):
-    """Geeft (ring, is_polygon) terug in lon/lat."""
+    """Geeft (ring, nummer van de polygoon) terug in lon/lat; 0 voor punten en lijnen."""
     t, c = geom["type"], geom["coordinates"]
     if t == "Point":
         yield [c], False
@@ -165,11 +165,11 @@ def _rings(geom: dict):
             yield line, False
     elif t == "Polygon":
         for ring in c:
-            yield ring, True
+            yield ring, 1
     elif t == "MultiPolygon":
-        for poly in c:
+        for n, poly in enumerate(c, 1):
             for ring in poly:
-                yield ring, True
+                yield ring, n
 
 
 def distance_m(lat: float, lon: float, geom: dict) -> float:
@@ -181,6 +181,7 @@ def distance_m(lat: float, lon: float, geom: dict) -> float:
         return ((pt[0] - lon) * kx, (pt[1] - lat) * ky)
 
     best = float("inf")
+    odd: dict = {}  # per polygoon: binnen een oneven aantal ringen = erin, binnen een gat = erbuiten
     for ring, is_poly in _rings(geom):
         pts = [xy(p) for p in ring]
         if is_poly and len(pts) >= 3:
@@ -192,8 +193,7 @@ def distance_m(lat: float, lon: float, geom: dict) -> float:
                 if (yi > 0) != (yj > 0) and 0 < (xj - xi) * (0 - yi) / ((yj - yi) or 1e-12) + xi:
                     inside = not inside
                 j = i
-            if inside:
-                return 0.0
+            odd[is_poly] = odd.get(is_poly, False) != inside
         if len(pts) == 1:
             best = min(best, math.hypot(*pts[0]))
             continue
@@ -202,7 +202,7 @@ def distance_m(lat: float, lon: float, geom: dict) -> float:
             L = dx * dx + dy * dy
             t = 0.0 if L == 0 else max(0.0, min(1.0, -(x1 * dx + y1 * dy) / L))
             best = min(best, math.hypot(x1 + t * dx, y1 + t * dy))
-    return best
+    return 0.0 if any(odd.values()) else best
 
 
 # ---------------------------------------------------------------- meldingen
