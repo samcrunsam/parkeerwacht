@@ -1,0 +1,24 @@
+name: Oude logboeken opruimen
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  actions: write
+
+jobs:
+  opruimen:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Caches en oude runs verwijderen
+        run: |
+          gh cache delete --all || echo "Geen caches verwijderd"
+          gh run list --workflow update.yml --limit 1000 --json databaseId --jq '.[].databaseId' > runs.txt
+          echo "Gevonden: $(wc -l < runs.txt)"
+          while read -r id; do
+            gh api -X DELETE "repos/$GH_REPO/actions/runs/$id" --silent || echo "Niet gelukt: $id"
+          done < runs.txt
+          echo "Nog over: $(gh run list --workflow update.yml --limit 1000 --json databaseId --jq 'length')"
