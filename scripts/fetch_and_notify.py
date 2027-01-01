@@ -17,6 +17,8 @@ Omgevingsvariabelen:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -204,7 +206,9 @@ def send_ntfy(server: str, topic: str, title: str, message: str, priority: int, 
     payload = {"topic": topic, "title": title, "message": message, "priority": priority, "tags": tags}
     if click:
         payload["click"] = click
-    if dry or not topic:
+    if not topic and not dry:
+        return  # niets tonen: de logboeken zijn publiek
+    if dry:
         print(f"  [melding] {title}\n            {message.replace(chr(10), chr(10) + '            ')}")
         return
     req = urllib.request.Request(server.rstrip("/"), data=json.dumps(payload).encode("utf-8"),
@@ -224,15 +228,21 @@ def load_locations() -> list[dict]:
             out.append({"name": str(l.get("name") or "Locatie"), "lat": float(l["lat"]), "lon": float(l["lon"]),
                         "radius": float(l.get("radius") or 50)})
         except (KeyError, TypeError, ValueError):
-            print(f"  ongeldige locatie overgeslagen: {l}", file=sys.stderr)
+            print("  ongeldige locatie overgeslagen", file=sys.stderr)
     return out
+
+
+def scramble(secret: str, text: str) -> str:
+    """Onleesbare afdruk voor de meldstatus: zonder de geheime topicnaam niet te herleiden tot een plek."""
+    return hmac.new(secret.encode("utf-8"), text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def check_locations(features: list[dict], locs: list[dict], state: dict, now: datetime, cfg: dict) -> dict:
     new_state: dict = {}
     for loc in locs:
         loc_key = f"{loc['name']}@{loc['lat']:.5f},{loc['lon']:.5f},{loc['radius']:.0f}"
-        first_time = not any(k.startswith(loc_key + "|") for k in state) and not state.get("_seen", {}).get(loc_key)
+        seen_key = scramble(cfg["topic"], loc_key)
+        first_time = not state.get("_seen", {}).get(seen_key)
         fresh, changed, soon = [], [], []
         for f in features:
             p = f["properties"]
@@ -244,12 +254,13 @@ def check_locations(features: list[dict], locs: list[dict], state: dict, now: da
                 continue
             if distance_m(loc["lat"], loc["lon"], f["geometry"]) > loc["radius"]:
                 continue
-            key = f"{loc_key}|{f['id']}"
+            key = scramble(cfg["topic"], f"{loc_key}|{f['id']}")
+            version = scramble(cfg["topic"], f"{key}|{p['gewijzigd']}")
             old = state.get(key)
-            entry = {"gewijzigd": p["gewijzigd"], "herinnerd": bool(old and old.get("herinnerd")), "einde": p["einde"]}
+            entry = {"gewijzigd": version, "herinnerd": bool(old and old.get("herinnerd"))}
             if old is None:
                 fresh.append(f)
-            elif old.get("gewijzigd") != p["gewijzigd"]:
+            elif old.get("gewijzigd") != version:
                 changed.append(f)
                 entry["herinnerd"] = False
             hours_to_start = (start - now).total_seconds() / 3600
@@ -258,7 +269,7 @@ def check_locations(features: list[dict], locs: list[dict], state: dict, now: da
                     soon.append(f)
                 entry["herinnerd"] = True
             new_state[key] = entry
-        new_state.setdefault("_seen", {})[loc_key] = True
+        new_state.setdefault("_seen", {})[seen_key] = True
 
         def line(f):
             p = f["properties"]
@@ -287,7 +298,6 @@ def check_locations(features: list[dict], locs: list[dict], state: dict, now: da
                     body += f"\n\n... en nog {len(items) - 8}"
                 send_ntfy(cfg["server"], cfg["topic"], f"{label} bij {loc['name']}: {len(items)} meldingen", body, prio, tags,
                           cfg["app_url"] or None, cfg["dry"])
-        print(f"  {loc['name']}: {len(fresh)} nieuw, {len(changed)} gewijzigd, {len(soon)} binnenkort")
     # vergeet locaties die je niet meer volgt; behoud oude _seen niet
     return new_state
 
@@ -334,14 +344,18 @@ def main() -> int:
     if not locs:
         print("Geen WATCH_LOCATIONS ingesteld: geen meldingen.")
         return 0
+    if not cfg["topic"] and not cfg["dry"]:
+        print("Geen NTFY_TOPIC ingesteld: geen meldingen.")
+        return 0
     state = {}
     if os.path.exists(state_file):
         with open(state_file, encoding="utf-8") as fh:
             state = json.load(fh)
-    print(f"{len(locs)} locatie(s) controleren...")
+    print("Gevolgde plekken controleren...")  # geen namen, aantallen of plekken: publiek logboek
     new_state = check_locations(feats, locs, state, now, cfg)
     with open(state_file, "w", encoding="utf-8") as fh:
         json.dump(new_state, fh)
+    print("Klaar.")
     return 0
 
 

@@ -94,7 +94,7 @@
 
 <dialog id="dlgSettings">
   <h2>Instellingen</h2>
-  <p>Om pushmeldingen te krijgen als je niet in de app kijkt, bewaart de app je gevolgde plekken als GitHub-variabele. De uurlijkse controle leest ze daar. Zie de handleiding (README).</p>
+  <p>Om pushmeldingen te krijgen als je niet in de app kijkt, bewaart de app je gevolgde plekken versleuteld als GitHub-secret. Alleen de uurlijkse controle kan ze lezen. Zie de handleiding (README).</p>
   <label>GitHub-repository (eigenaar/naam)<input id="setRepo" placeholder="bv. jouwnaam/parkeerwacht"></label>
   <label>GitHub-token (fine-grained, enkel deze repo)<input id="setToken" type="password" autocomplete="off" placeholder="github_pat_..."></label>
   <label>Straal rond je auto (meter)<input id="setRadius" type="number" min="10" max="500" value="50"></label>
@@ -109,6 +109,7 @@
 </dialog>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="seal.js"></script>
 <script>
 (() => {
   const COLORS = { parkeerverbod: '#e85d04', afgesloten: '#c1121f', overig: '#6c8ead' };
@@ -295,8 +296,13 @@
     if (!repo || !token) { $('syncNote').textContent = 'Pushmeldingen nog niet ingesteld (⚙). Je plekken staan alleen op dit toestel.'; return; }
     const value = JSON.stringify(locs.map(({ name, lat, lon, radius }) => ({ name, lat, lon, radius })));
     try {
-      let r = await ghFetch('/actions/variables/WATCH_LOCATIONS', { method: 'PATCH', body: JSON.stringify({ name: 'WATCH_LOCATIONS', value }) });
-      if (r.status === 404) r = await ghFetch('/actions/variables', { method: 'POST', body: JSON.stringify({ name: 'WATCH_LOCATIONS', value }) });
+      // versleutelen op dit toestel; alleen GitHub Actions kan de plekken weer lezen
+      const k = await ghFetch('/actions/secrets/public-key', { cache: 'no-store' });
+      if (k.status === 403) throw new Error('je token mist het recht "Secrets: Read and write"');
+      if (!k.ok) throw new Error(`GitHub antwoordde ${k.status}`);
+      const { key, key_id } = await k.json();
+      const r = await ghFetch('/actions/secrets/WATCH_LOCATIONS', { method: 'PUT', body: JSON.stringify({ encrypted_value: sealBox(value, key), key_id }) });
+      if (r.status === 403) throw new Error('je token mist het recht "Secrets: Read and write"');
       if (!r.ok) throw new Error(`GitHub antwoordde ${r.status}`);
       $('syncNote').textContent = `☁ Plekken gesynchroniseerd (${fmt(new Date().toISOString())}). Je krijgt meldingen bij nieuwe of gewijzigde hinder.`;
       // meteen een controle starten zodat je niet tot het volgende uur wacht

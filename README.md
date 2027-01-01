@@ -16,7 +16,7 @@ GitHub Actions ── scripts/fetch_and_notify.py ──► ntfy ──► pushm
         ▼
 GitHub Pages: docs/index.html + data.json  ◄── jij opent de kaart op je gsm
         ▲
-        └── "Mijn auto staat hier" bewaart je plek als (niet-publieke) GitHub-variabele
+        └── "Mijn auto staat hier" bewaart je plek versleuteld als GitHub-secret
 ```
 
 - **Bron:** GIPOD-collectie `HINDER`. Elk item zegt expliciet `Parkeerverbod`, `Geen doorgang voor gemotoriseerd verkeer`, enz.
@@ -38,7 +38,7 @@ GitHub Pages: docs/index.html + data.json  ◄── jij opent de kaart op je gs
 4. **Settings → Pages → Source: "GitHub Actions"**.
 5. **Settings → Secrets and variables → Actions**:
    - tab *Secrets* → **New repository secret**: naam `NTFY_TOPIC`, waarde: je topicnaam uit stap 1.
-   - tab *Variables* → **New repository variable**: naam `WATCH_LOCATIONS`, waarde `[]`.
+   - De app maakt de secret `WATCH_LOCATIONS` zelf aan. Zet je plekken nooit bij *Variables*: die zijn leesbaar in de publieke logboeken.
 6. **Actions**-tab → workflow *Parkeerwacht* → **Run workflow**. Na 2 à 3 minuten staat je kaart op
    `https://<jouw-gebruikersnaam>.github.io/parkeerwacht/`.
 
@@ -46,7 +46,7 @@ GitHub Pages: docs/index.html + data.json  ◄── jij opent de kaart op je gs
 1. GitHub → je profielfoto → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. *Repository access*: **Only select repositories** → `parkeerwacht`.
 3. *Permissions → Repository permissions*:
-   - **Variables: Read and write**
+   - **Secrets: Read and write** (om je plekken versleuteld te bewaren)
    - **Actions: Read and write** (voor de knop "Nu laten controleren")
 4. Kies een vervaldatum (bv. 1 jaar) en kopieer het token.
 5. Open je kaart op je gsm → **⚙** → vul `gebruikersnaam/parkeerwacht` en het token in → **Opslaan**.
@@ -77,6 +77,6 @@ Met `DRY_RUN=1` worden meldingen enkel getoond, niet verstuurd. Met `OFFLINE=1` 
 - **De straal** rond je auto staat standaard op 50 m. Een verbod aan de overkant of een paar huizen verder kan je dus raken.
 - **GitHub schakelt geplande workflows uit** na 60 dagen zonder activiteit in de repo. Je krijgt daar vooraf een mail over.
   Eén klik op "Enable workflow" (of een kleine wijziging in de repo) volstaat.
-- **Privacy:** je locaties staan als repository-variabele (niet publiek), de meldstatus in de Actions-cache (niet publiek),
+- **Privacy:** je locaties staan versleuteld als repository-secret en komen niet in de logboeken, de meldstatus in de Actions-cache bevat alleen onleesbare afdrukken,
   en je token alleen in de browser van je gsm. `data.json` is publiek, maar bevat alleen open GIPOD-data.
 - **Bron:** GIPOD, Digitaal Vlaanderen. Hergebruik onder de licentievoorwaarden van GIPOD-open data.
