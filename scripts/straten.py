@@ -135,7 +135,8 @@ def _samples(geom: dict, kx: float):
     lines = {"Point": [[c]], "MultiPoint": [c], "LineString": [c], "MultiLineString": c}.get(t, [])
     rings_m = [[[(p[0] * kx, p[1] * KY) for p in r] for r in poly] for poly in polys]
     area = sum(abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(_loc(r[0]), _loc(r[0])[1:]))) / 2 for r in rings_m if r)
-    step = max(1.5, math.sqrt(area / 2500)) if area else 1.5
+    # nooit grover dan 4 m: anders valt een straat weg uit een lang parcours
+    step = min(4.0, max(1.5, math.sqrt(area / 2500)))
     for rings in rings_m:
         pts = 0
         ys = [p[1] for p in rings[0]]
